@@ -11,6 +11,7 @@ from vision.hand_tracker import HandTracker
 from vision.gesture import GestureType, classify
 from vision.asl_recognizer import ASLRecognizer
 from control.mouse import MouseController
+from control import keyboard as ctrl_keyboard
 from voice.listener import VoiceListener
 from voice.claude_agent import ClaudeAgent
 import hud
@@ -75,8 +76,9 @@ def main():
     print("  Two fingers up   → Scroll")
     print("  Open palm        → Right click")
     print("  Fist             → Pause/resume")
+    print("  Thumb+index+pinky (hold) → Toggle ASL typing mode")
     print("Voice: Say 'Jarvis <command>'")
-    print("Keys (OpenCV window): A = ASL mode | T = type buffer | BKSP = delete | C = clear")
+    print("Keys (OpenCV window): A = ASL mode | BKSP = delete last | C = clear buffer")
     print("Press Q to quit.")
     print("=" * 50)
 
@@ -113,6 +115,8 @@ def main():
     asl_mode = False
     prev_both_fists = False
     prev_gesture = GestureType.NONE
+    thumb_up_start = None
+    asl_typed_len = 0  # chars of buffer already typed in real-time
 
     while True:
         frame = cam.read()
@@ -140,9 +144,27 @@ def main():
             print(f"[Jarvis] Tracking {'paused' if paused else 'resumed'}")
         prev_both_fists = both_fists
 
+        # --- THUMB_UP gesture: hold to toggle ASL mode (works even when browser is focused) ---
+        if not paused:
+            if gesture == GestureType.THUMB_UP:
+                if thumb_up_start is None:
+                    thumb_up_start = time.time()
+                elif time.time() - thumb_up_start >= config.ASL_THUMB_UP_HOLD:
+                    asl_mode = not asl_mode
+                    asl_recognizer.clear()
+                    asl_typed_len = 0
+                    thumb_up_start = None
+                    print(f"[Jarvis] ASL mode {'ON' if asl_mode else 'OFF'}")
+            else:
+                thumb_up_start = None
+
+        thumb_up_progress = 0.0
+        if thumb_up_start is not None:
+            thumb_up_progress = min(1.0, (time.time() - thumb_up_start) / config.ASL_THUMB_UP_HOLD)
+
         # --- ASL mode: classify sign language, skip mouse control ---
         asl_letter, asl_conf, asl_hold_progress = None, 0.0, 0.0
-        if asl_mode and not paused:
+        if asl_mode and not paused and gesture != GestureType.THUMB_UP:
             asl_letter, asl_conf, _ = asl_recognizer.update(
                 landmarks,
                 hold_duration=config.ASL_HOLD_DURATION,
@@ -150,6 +172,12 @@ def main():
                 min_confidence=config.ASL_MIN_CONFIDENCE,
             )
             asl_hold_progress = asl_recognizer.hold_progress
+
+            # Real-time typing: paste new chars as they appear in the buffer
+            new_chars = asl_recognizer.buffer[asl_typed_len:]
+            if new_chars:
+                ctrl_keyboard.paste_text(new_chars)
+                asl_typed_len = len(asl_recognizer.buffer)
 
         # --- Gesture mouse control (skipped while in ASL mode) ---
         if not asl_mode and not paused and landmarks is not None:
@@ -208,6 +236,7 @@ def main():
                 asl_buffer=asl_recognizer.buffer,
                 asl_hold_progress=asl_hold_progress,
                 asl_ready=asl_recognizer.is_ready,
+                thumb_up_progress=thumb_up_progress,
             )
 
         cv2.imshow("JARVIS", frame)
@@ -218,15 +247,16 @@ def main():
         elif key == ord("a"):
             asl_mode = not asl_mode
             asl_recognizer.clear()
+            asl_typed_len = 0
             print(f"[Jarvis] ASL mode {'ON' if asl_mode else 'OFF'}")
         elif asl_mode:
-            if key == ord("t") and asl_recognizer.buffer.strip():
-                pyautogui.typewrite(asl_recognizer.buffer.strip(), interval=0.05)
-                asl_recognizer.clear()
-            elif key == 8:  # Backspace
+            if key == 8:  # Backspace: delete from buffer and send backspace to focused window
                 asl_recognizer.delete_last()
+                asl_typed_len = min(asl_typed_len, len(asl_recognizer.buffer))
+                ctrl_keyboard.press("backspace")
             elif key == ord("c"):
                 asl_recognizer.clear()
+                asl_typed_len = 0
 
     voice_listener.stop()
     tracker.close()

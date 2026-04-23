@@ -10,10 +10,12 @@ class GestureType(Enum):
     SCROLL = auto()       # Two fingers (index + middle) up → scroll
     RIGHT_CLICK = auto()  # Pinky only (all others curled) → right click
     PAUSE = auto()        # Fist (all fingers curled) → pause tracking
+    THUMB_UP = auto()     # Thumb pointing up, fingers curled → toggle ASL mode
 
 
 # MediaPipe hand landmark indices
 WRIST = 0
+THUMB_MCP = 2
 THUMB_TIP = 4
 INDEX_TIP = 8
 INDEX_MCP = 5
@@ -40,6 +42,7 @@ def classify(landmarks) -> GestureType:
         return GestureType.NONE
 
     wrist = landmarks[WRIST]
+    thumb_mcp = landmarks[THUMB_MCP]
     thumb_tip = landmarks[THUMB_TIP]
     index_tip = landmarks[INDEX_TIP]
     index_mcp = landmarks[INDEX_MCP]
@@ -64,7 +67,13 @@ def classify(landmarks) -> GestureType:
     else:
         pinch_dist_norm = 1.0
 
-    # --- Fist: no fingers extended ---
+    thumb_extended = _finger_extended(thumb_tip, thumb_mcp, wrist)
+
+    # --- ASL toggle: thumb + index + pinky extended, middle + ring curled ---
+    if thumb_extended and index_up and not middle_up and not ring_up and pinky_up:
+        return GestureType.THUMB_UP
+
+    # --- Fist: all fingers curled ---
     if not index_up and not middle_up and not ring_up and not pinky_up:
         return GestureType.PAUSE
 

@@ -165,7 +165,7 @@ class ClaudeAgent:
 
         elif action == "type_text":
             if text:
-                keyboard.typewrite(text)
+                keyboard.paste_text(text)
 
         elif action == "delete_text":
             if IS_MAC:

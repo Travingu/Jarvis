@@ -4,8 +4,7 @@ Train the ASL classifier from collected landmark data.
 Run from the project root:
     python tools/train_asl_model.py
 
-Reads models/asl_data.npz, trains an SVM with RBF kernel, prints test accuracy,
-and writes models/asl_model.pkl.
+Tries a tuned SVM and a Random Forest, keeps whichever scores higher.
 """
 import sys
 import os
@@ -14,12 +13,24 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import numpy as np
 import pickle
 from sklearn.svm import SVC
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler, LabelEncoder
 from sklearn.pipeline import Pipeline
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split, RandomizedSearchCV
 
 DATA_PATH = os.path.join("models", "asl_data.npz")
 MODEL_PATH = os.path.join("models", "asl_model.pkl")
+
+
+def _augment(X, y, copies=3, noise=0.01):
+    """Add jittered copies of each sample to improve robustness."""
+    rng = np.random.default_rng(42)
+    X_aug = [X]
+    y_aug = [y]
+    for _ in range(copies):
+        X_aug.append(X + rng.normal(0, noise, X.shape).astype(np.float32))
+        y_aug.append(y)
+    return np.concatenate(X_aug), np.concatenate(y_aug)
 
 
 def main():
@@ -45,19 +56,54 @@ def main():
         X, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    print("[train] Training SVM (RBF kernel, C=10)...")
-    model = Pipeline([
-        ("scaler", StandardScaler()),
-        ("svc", SVC(kernel="rbf", C=10, gamma="scale", probability=True)),
-    ])
-    model.fit(X_train, y_train)
+    # Augment training data only
+    X_train, y_train = _augment(X_train, y_train, copies=3, noise=0.01)
+    print(f"[train] Training set after augmentation: {len(X_train)} samples")
 
-    acc = model.score(X_test, y_test)
-    print(f"[train] Test accuracy: {acc * 100:.1f}%")
+    results = {}
+
+    # --- SVM with randomized hyperparameter search ---
+    print("\n[train] Tuning SVM...")
+    svm_pipe = Pipeline([
+        ("scaler", StandardScaler()),
+        ("svc", SVC(kernel="rbf", probability=True)),
+    ])
+    svm_grid = {
+        "svc__C":     [0.1, 1, 10, 50, 100, 500],
+        "svc__gamma": ["scale", "auto", 0.001, 0.005, 0.01, 0.05],
+    }
+    svm_search = RandomizedSearchCV(
+        svm_pipe, svm_grid, n_iter=20, cv=5,
+        scoring="accuracy", random_state=42, n_jobs=-1, verbose=0,
+    )
+    svm_search.fit(X_train, y_train)
+    svm_acc = svm_search.score(X_test, y_test)
+    print(f"         Best params : {svm_search.best_params_}")
+    print(f"         Test accuracy: {svm_acc * 100:.1f}%")
+    results["SVM"] = (svm_acc, svm_search.best_estimator_)
+
+    # --- Random Forest ---
+    print("\n[train] Training Random Forest...")
+    rf = Pipeline([
+        ("scaler", StandardScaler()),
+        ("rf", RandomForestClassifier(
+            n_estimators=500, max_depth=None,
+            min_samples_split=2, random_state=42, n_jobs=-1,
+        )),
+    ])
+    rf.fit(X_train, y_train)
+    rf_acc = rf.score(X_test, y_test)
+    print(f"         Test accuracy: {rf_acc * 100:.1f}%")
+    results["RandomForest"] = (rf_acc, rf)
+
+    # --- Pick winner ---
+    best_name = max(results, key=lambda k: results[k][0])
+    best_acc, best_model = results[best_name]
+    print(f"\n[train] Winner: {best_name}  ({best_acc * 100:.1f}%)")
 
     os.makedirs("models", exist_ok=True)
     with open(MODEL_PATH, "wb") as f:
-        pickle.dump({"model": model, "labels": le.classes_}, f)
+        pickle.dump({"model": best_model, "labels": le.classes_}, f)
     print(f"[train] Model saved to {MODEL_PATH}")
     print("[train] Start Jarvis and press A to enter ASL mode.")
 

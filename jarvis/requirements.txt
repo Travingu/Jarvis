@@ -1,6 +1,7 @@
 mediapipe
 opencv-python
 pyautogui
+pyperclip
 SpeechRecognition
 ollama
 pyttsx3

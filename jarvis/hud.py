@@ -9,6 +9,7 @@ GESTURE_COLORS = {
     GestureType.SCROLL: (255, 200, 0),
     GestureType.RIGHT_CLICK: (0, 100, 255),
     GestureType.PAUSE: (0, 0, 255),
+    GestureType.THUMB_UP: (100, 255, 100),
 }
 
 GESTURE_LABELS = {
@@ -18,12 +19,14 @@ GESTURE_LABELS = {
     GestureType.SCROLL: "SCROLL",
     GestureType.RIGHT_CLICK: "RIGHT CLICK",
     GestureType.PAUSE: "FIST",
+    GestureType.THUMB_UP: "ASL TOGGLE",
 }
 
 
 def draw(frame, gesture: GestureType, paused: bool,
          asl_mode=False, asl_letter=None, asl_conf=0.0,
-         asl_buffer="", asl_hold_progress=0.0, asl_ready=True):
+         asl_buffer="", asl_hold_progress=0.0, asl_ready=True,
+         thumb_up_progress=0.0):
     h, w = frame.shape[:2]
 
     # Status bar background
@@ -37,7 +40,7 @@ def draw(frame, gesture: GestureType, paused: bool,
         _draw_asl_hud(frame, w, h, asl_letter, asl_conf,
                       asl_buffer, asl_hold_progress, asl_ready)
     else:
-        _draw_gesture_hud(frame, w, h, gesture)
+        _draw_gesture_hud(frame, w, h, gesture, thumb_up_progress)
 
     # Paused overlay
     if paused:
@@ -50,11 +53,20 @@ def draw(frame, gesture: GestureType, paused: bool,
     return frame
 
 
-def _draw_gesture_hud(frame, w, h, gesture):
+def _draw_gesture_hud(frame, w, h, gesture, thumb_up_progress=0.0):
     label = GESTURE_LABELS.get(gesture, "---")
     color = GESTURE_COLORS.get(gesture, (200, 200, 200))
     cv2.putText(frame, label, (120, 35),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.0, color, 2)
+
+    # Thumb-up hold progress bar
+    if thumb_up_progress > 0:
+        bar_w = w - 20
+        fill = int(bar_w * thumb_up_progress)
+        cv2.rectangle(frame, (10, 52), (10 + bar_w, 62), (40, 40, 40), -1)
+        cv2.rectangle(frame, (10, 52), (10 + fill, 62), (100, 255, 100), -1)
+        cv2.putText(frame, "Hold for ASL mode...", (10, 80),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 255, 100), 1)
 
     guide = [
         "Index up: CURSOR",
@@ -62,7 +74,7 @@ def _draw_gesture_hud(frame, w, h, gesture):
         "2 fingers: SCROLL",
         "Pinky only: RIGHT CLICK",
         "Both fists: PAUSE",
-        "A key: ASL mode",
+        "Thumb+index+pinky (hold): ASL",
     ]
     for i, line in enumerate(guide):
         y = h - 20 - (len(guide) - 1 - i) * 22
@@ -106,8 +118,8 @@ def _draw_asl_hud(frame, w, h, letter, conf, buffer, hold_progress, ready):
 
     # Controls hint
     controls = [
-        "Hold sign ~0.8s → letter",
-        "T: type buffer | BKSP: delete | C: clear | A: exit ASL",
+        "Hold sign ~0.8s → letter types instantly",
+        "Thumb+index+pinky (hold): exit ASL | BKSP: delete | C: clear",
     ]
     for i, line in enumerate(controls):
         y = h - 15 - (len(controls) - 1 - i) * 20

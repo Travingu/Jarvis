@@ -41,3 +41,4 @@ OLLAMA_MODEL = "llama3.2"   # run `ollama pull llama3.2` to download
 ASL_HOLD_DURATION = 0.8    # seconds to hold a sign before the letter is committed
 ASL_SPACE_TIMEOUT = 2.0    # seconds without a hand detected before a space is inserted
 ASL_MIN_CONFIDENCE = 0.70  # minimum classifier probability to accept a prediction
+ASL_THUMB_UP_HOLD = 1.5    # seconds to hold thumb-up gesture to toggle ASL mode
