@@ -21,7 +21,9 @@ GESTURE_LABELS = {
 }
 
 
-def draw(frame, gesture: GestureType, paused: bool):
+def draw(frame, gesture: GestureType, paused: bool,
+         asl_mode=False, asl_letter=None, asl_conf=0.0,
+         asl_buffer="", asl_hold_progress=0.0, asl_ready=True):
     h, w = frame.shape[:2]
 
     # Status bar background
@@ -31,11 +33,11 @@ def draw(frame, gesture: GestureType, paused: bool):
     cv2.putText(frame, "JARVIS", (10, 35),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 200, 255), 2)
 
-    # Gesture label
-    label = GESTURE_LABELS.get(gesture, "---")
-    color = GESTURE_COLORS.get(gesture, (200, 200, 200))
-    cv2.putText(frame, label, (120, 35),
-                cv2.FONT_HERSHEY_SIMPLEX, 1.0, color, 2)
+    if asl_mode:
+        _draw_asl_hud(frame, w, h, asl_letter, asl_conf,
+                      asl_buffer, asl_hold_progress, asl_ready)
+    else:
+        _draw_gesture_hud(frame, w, h, gesture)
 
     # Paused overlay
     if paused:
@@ -45,20 +47,71 @@ def draw(frame, gesture: GestureType, paused: bool):
         cv2.putText(frame, "TRACKING PAUSED", (w // 2 - 180, h // 2),
                     cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
 
-    # Gesture reference guide (bottom)
+    return frame
+
+
+def _draw_gesture_hud(frame, w, h, gesture):
+    label = GESTURE_LABELS.get(gesture, "---")
+    color = GESTURE_COLORS.get(gesture, (200, 200, 200))
+    cv2.putText(frame, label, (120, 35),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.0, color, 2)
+
     guide = [
         "Index up: CURSOR",
         "Pinch: CLICK",
         "2 fingers: SCROLL",
         "Pinky only: RIGHT CLICK",
         "Both fists: PAUSE",
+        "A key: ASL mode",
     ]
     for i, line in enumerate(guide):
         y = h - 20 - (len(guide) - 1 - i) * 22
-        # Dark shadow for readability over any background
         cv2.putText(frame, line, (11, y + 1),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2)
         cv2.putText(frame, line, (10, y),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
-    return frame
+
+def _draw_asl_hud(frame, w, h, letter, conf, buffer, hold_progress, ready):
+    # "ASL MODE" label in header
+    cv2.putText(frame, "ASL MODE", (120, 35),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 200), 2)
+
+    if not ready:
+        cv2.putText(frame, "No model found — run tools/collect_asl_data.py",
+                    (10, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 80, 255), 1)
+        return
+
+    # Current letter + confidence
+    letter_str = letter if letter else "?"
+    conf_pct = int(conf * 100)
+    cv2.rectangle(frame, (0, 55), (w, 105), (30, 30, 30), -1)
+    cv2.putText(frame, f"Sign: {letter_str}  ({conf_pct}%)", (10, 88),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 220, 255), 2)
+
+    # Hold progress bar (fills as user holds the sign)
+    bar_x, bar_y, bar_h_px = 10, 108, 10
+    bar_w = w - 20
+    cv2.rectangle(frame, (bar_x, bar_y), (bar_x + bar_w, bar_y + bar_h_px), (60, 60, 60), -1)
+    fill = int(bar_w * hold_progress)
+    if fill > 0:
+        cv2.rectangle(frame, (bar_x, bar_y), (bar_x + fill, bar_y + bar_h_px), (0, 220, 100), -1)
+
+    # Buffer text box
+    buf_display = buffer[-38:] if len(buffer) > 38 else buffer  # last 38 chars
+    buf_display = buf_display + "|"  # cursor
+    cv2.rectangle(frame, (0, h - 90), (w, h - 55), (30, 30, 30), -1)
+    cv2.putText(frame, buf_display, (10, h - 63),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+
+    # Controls hint
+    controls = [
+        "Hold sign ~0.8s → letter",
+        "T: type buffer | BKSP: delete | C: clear | A: exit ASL",
+    ]
+    for i, line in enumerate(controls):
+        y = h - 15 - (len(controls) - 1 - i) * 20
+        cv2.putText(frame, line, (11, y + 1),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 2)
+        cv2.putText(frame, line, (10, y),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1)

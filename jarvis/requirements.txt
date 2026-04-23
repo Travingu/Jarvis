@@ -5,3 +5,5 @@ SpeechRecognition
 ollama
 pyttsx3
 pyaudio
+scikit-learn
+numpy
